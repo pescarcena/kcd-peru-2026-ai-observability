@@ -1,0 +1,63 @@
+# ============================================================
+# Kind Cluster Configuration — KCD Peru 2026
+# ============================================================
+# Kind (Kubernetes IN Docker) crea un cluster K8s usando containers Docker.
+# OrbStack en macOS reemplaza Docker Desktop con mejor rendimiento en ARM64.
+#
+# Este config está optimizado para MacBook Pro M4 Max (36GB RAM):
+# - Un nodo control-plane (suficiente para demo)
+# - Port mappings para acceder a servicios desde el host
+# - Mounts para persistencia local si se necesita
+# ============================================================
+
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+
+# Un solo nodo: control-plane + worker (simplifica la demo)
+nodes:
+  - role: control-plane
+
+    # Mapeo de puertos del nodo al host
+    # Esto permite acceder a servicios K8s via localhost
+    extraPortMappings:
+      # Puerto para el proxy API (FastAPI)
+      - containerPort: 30080
+        hostPort: 8080
+        protocol: TCP
+
+      # Puerto para LangFuse UI
+      - containerPort: 30030
+        hostPort: 3000
+        protocol: TCP
+
+      # Puerto para Grafana UI
+      - containerPort: 30031
+        hostPort: 3001
+        protocol: TCP
+
+      # Puerto para Prometheus (debugging)
+      - containerPort: 30090
+        hostPort: 9090
+        protocol: TCP
+
+      # Puerto para OpenLIT UI
+      - containerPort: 30032
+        hostPort: 3002
+        protocol: TCP
+
+    # Labels para identificar el nodo en la demo
+    labels:
+      kcd-peru: "2026"
+      role: demo-node
+
+    # Recursos de kubelet ajustados para M4 Max
+    kubeadmConfigPatches:
+      - |
+        kind: KubeletConfiguration
+        # Reserva de recursos para el sistema
+        # M4 Max tiene 36GB - dejamos espacio para el host + Metal Agent
+        evictionHard:
+          memory.available: "500Mi"
+          nodefs.available: "10%"
+        # Máximo de pods (suficiente para nuestra demo)
+        maxPods: 110

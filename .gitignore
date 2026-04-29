@@ -1,0 +1,90 @@
+# ── macOS ─────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# ── Editores / IDEs ───────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.iml
+
+# ── Claude Code ───────────────────────────────────────────────
+.claude/settings.local.json
+.claude/.credentials.json
+.claude/cache/
+memory/
+
+# ── Python (proxy en step-07) ─────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ── Kubernetes / Helm ─────────────────────────────────────────
+# Kubeconfig dumps locales (nunca commitear credenciales del cluster)
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+
+# Charts descargados / dependencias de Helm
+charts/*.tgz
+**/charts/*.tgz
+Chart.lock
+
+# Valores con secretos generados localmente
+*-secrets.yaml
+*-secret.yaml
+secrets.yaml
+values.local.yaml
+values-local.yaml
+
+# ── Secretos / variables de entorno ───────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# ── Logs y artefactos temporales ──────────────────────────────
+*.log
+logs/
+tmp/
+.tmp/
+*.bak
+*.orig
+
+# ── Outputs de demos / scratch ────────────────────────────────
+# (artefactos generados durante la demo en vivo)
+*.out
+demo-output/
+.scratch/
+
+
+# IAS
+.claude/
+.antigravity/
+.codex/
+.cursor/

@@ -1,0 +1,50 @@
+# ============================================================
+# OpenLIT Helm Values — Instrumentacion LLM con OpenTelemetry
+# ============================================================
+# OpenLIT genera metricas y trazas automaticas para aplicaciones
+# LLM usando el estandar OpenTelemetry. Conecta el mundo de los
+# LLMs con el ecosistema de observabilidad existente.
+#
+# Valores ajustados para:
+# - ARM64 (Apple Silicon M4 Max)
+# - Recursos minimos para demo
+# - Namespace: observability
+# ============================================================
+
+# Replica unica — es una demo, no produccion
+replicaCount: 1
+
+# Configuracion del servicio OpenLIT
+service:
+  type: NodePort
+  port: 3000
+  nodePort: 30032
+
+# Recursos minimos para la demo
+# M4 Max tiene 36GB — no necesitamos mucho para OpenLIT
+resources:
+  requests:
+    memory: "128Mi"
+    cpu: "100m"
+  limits:
+    memory: "256Mi"
+    cpu: "250m"
+
+# Configuracion de OpenTelemetry
+# OpenLIT exporta metricas y trazas al collector configurado
+otelEndpoint: "http://prometheus-kube-prometheus-prometheus.observability.svc.cluster.local:9090"
+
+# Tolerancias para ARM64 — Kind en OrbStack usa nodos ARM64
+tolerations: []
+
+# Afinidad de nodo — no restringimos en demo de un solo nodo
+affinity: {}
+
+# Variables de entorno adicionales
+env:
+  # Puerto de la UI de OpenLIT
+  - name: OPENLIT_PORT
+    value: "3000"
+  # Habilitar la recoleccion automatica de metricas
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: "http://prometheus-kube-prometheus-prometheus.observability.svc.cluster.local:9090"

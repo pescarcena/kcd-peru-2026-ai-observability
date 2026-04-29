@@ -1,0 +1,96 @@
+# ============================================================
+# Ollama Deployment — Servidor de inferencia LLM
+# ============================================================
+# Ollama corre como un pod estándar de Kubernetes.
+# En Apple Silicon (M4 Max), aprovecha el GPU vía Metal
+# automáticamente cuando corre en OrbStack/Kind.
+#
+# Usamos llama3.2:1b por ser ligero (~1.3GB) y rápido
+# para demos en vivo. Suficiente para mostrar el pipeline
+# completo de observabilidad y seguridad.
+# ============================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: llm-serving
+  labels:
+    app: ollama
+    component: inference
+    project: kcd-peru-2026
+spec:
+  # Un solo replica — es una demo, no producción
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+        component: inference
+    spec:
+      containers:
+        - name: ollama
+          # Imagen oficial de Ollama v0.18 — soporta ARM64 nativamente
+          # Pinear versión para reproducibilidad en la demo
+          image: ollama/ollama:0.18.2
+          imagePullPolicy: IfNotPresent
+          ports:
+            # Puerto por defecto de Ollama
+            - containerPort: 11434
+              name: http
+              protocol: TCP
+          # Recursos ajustados para M4 Max (36GB total)
+          # Ollama + modelo llama3.2:1b usa ~2-3GB en inferencia
+          resources:
+            requests:
+              memory: "3Gi"
+              cpu: "2"
+            limits:
+              memory: "6Gi"
+              cpu: "4"
+          # startupProbe: da tiempo al pod para arrancar Ollama
+          # (sin esto, livenessProbe mata el pod durante el inicio)
+          startupProbe:
+            httpGet:
+              path: /
+              port: 11434
+            failureThreshold: 30
+            periodSeconds: 10
+          # readinessProbe: no enviar tráfico hasta que esté listo
+          readinessProbe:
+            httpGet:
+              path: /api/tags
+              port: 11434
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # livenessProbe: reiniciar si deja de responder
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 11434
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          # Variables de entorno para Ollama
+          env:
+            # Directorio donde Ollama guarda los modelos
+            - name: OLLAMA_MODELS
+              value: "/root/.ollama/models"
+            # Escuchar en todas las interfaces (necesario en K8s)
+            - name: OLLAMA_HOST
+              value: "0.0.0.0"
+          # Volumen para persistir modelos descargados
+          volumeMounts:
+            - name: ollama-data
+              mountPath: /root/.ollama
+      volumes:
+        # emptyDir: los modelos se re-descargan si el pod se reinicia
+        # Para la demo es aceptable; en prod usarías un PVC
+        - name: ollama-data
+          emptyDir:
+            # Espacio suficiente para llama3.2:1b (~1.3GB) + overhead
+            sizeLimit: "10Gi"

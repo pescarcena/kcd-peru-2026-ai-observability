@@ -1,0 +1,162 @@
+# ============================================================
+# LLM Proxy — Deployment + Service para Kubernetes
+# ============================================================
+# Este manifiesto despliega el proxy FastAPI que orquesta el
+# pipeline completo de observabilidad y seguridad para LLMs.
+#
+# El proxy conecta todos los componentes:
+#   Request → Presidio (PII) → LLM Guard (seguridad)
+#           → Ollama (inferencia) → LangFuse (trazas)
+#
+# La imagen se construye localmente y se carga en Kind con:
+#   kind load docker-image llm-proxy:latest
+#
+# El Service usa NodePort para acceder desde el host en :30080
+# que Kind mapea al puerto :8080 del host vía kind-config.yaml
+# ============================================================
+
+---
+# ── Deployment del Proxy ─────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-proxy
+  namespace: llm-serving
+  labels:
+    app: llm-proxy
+    component: proxy
+    project: kcd-peru-2026
+spec:
+  # Una réplica — suficiente para la demo en vivo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-proxy
+  template:
+    metadata:
+      labels:
+        app: llm-proxy
+        component: proxy
+        project: kcd-peru-2026
+      # Anotaciones para que Prometheus descubra el pod
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: llm-proxy
+          # Imagen construida localmente y cargada en Kind
+          # NO se descarga de un registry — se carga con:
+          #   kind load docker-image llm-proxy:latest
+          image: llm-proxy:latest
+          # Importante: Never pull — la imagen ya está en Kind
+          imagePullPolicy: Never
+          ports:
+            # Puerto principal del proxy FastAPI
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          # ── Variables de entorno ──────────────────────────
+          # Cada variable apunta a un servicio dentro del cluster
+          # usando DNS interno de Kubernetes:
+          #   <service>.<namespace>.svc.cluster.local:<port>
+          env:
+            # ── Ollama (inferencia LLM) ──────────────────
+            # Endpoint del servidor Ollama en namespace llm-serving
+            - name: OLLAMA_URL
+              value: "http://ollama.llm-serving.svc.cluster.local:11434"
+            # Modelo por defecto — llama3.2:1b es ligero y rápido
+            - name: DEFAULT_MODEL
+              value: "llama3.2:1b"
+
+            # ── Presidio (anonimización PII) ──────────────
+            # Analyzer detecta entidades PII en el texto
+            - name: PRESIDIO_ANALYZER_URL
+              value: "http://presidio-analyzer.security.svc.cluster.local:5001"
+            # Anonymizer reemplaza las entidades detectadas
+            - name: PRESIDIO_ANONYMIZER_URL
+              value: "http://presidio-anonymizer.security.svc.cluster.local:5002"
+
+            # ── LLM Guard (seguridad de prompts) ──────────
+            # Evalúa prompts buscando ataques y contenido peligroso
+            - name: LLM_GUARD_URL
+              value: "http://llm-guard.security.svc.cluster.local:8000"
+
+            # ── LangFuse (trazas y observabilidad) ────────
+            # Host del servidor LangFuse para registrar trazas
+            - name: LANGFUSE_HOST
+              value: "http://langfuse-web.observability.svc.cluster.local:3000"
+            # Claves de API para LangFuse (demo — no secretas)
+            - name: LANGFUSE_PUBLIC_KEY
+              value: "pk-lf-kcd-demo"
+            - name: LANGFUSE_SECRET_KEY
+              value: "sk-lf-kcd-demo-2026"
+
+            # ── Umbral de riesgo ──────────────────────────
+            # Requests con risk score > 0.7 se bloquean
+            - name: RISK_THRESHOLD
+              value: "0.7"
+
+          # ── Recursos ─────────────────────────────────────
+          # El proxy es ligero — solo orquesta HTTP calls
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+
+          # ── Health checks ────────────────────────────────
+          # Kubernetes usa estos probes para saber si el pod
+          # está listo para recibir tráfico
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            # Esperar 5s antes del primer check
+            initialDelaySeconds: 5
+            # Verificar cada 10s
+            periodSeconds: 10
+            # Considerar fallido después de 3 intentos
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            # Esperar 10s antes del primer check
+            initialDelaySeconds: 10
+            # Verificar cada 30s
+            periodSeconds: 30
+            # Reiniciar después de 3 fallos
+            failureThreshold: 3
+
+---
+# ── Service del Proxy ────────────────────────────────────────
+# Expone el proxy dentro del cluster y hacia el host via NodePort
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-proxy
+  namespace: llm-serving
+  labels:
+    app: llm-proxy
+    component: proxy
+    project: kcd-peru-2026
+spec:
+  # NodePort permite acceder desde fuera del cluster
+  # Kind mapea el NodePort al puerto del host
+  type: NodePort
+  selector:
+    app: llm-proxy
+  ports:
+    - name: http
+      # Puerto del Service dentro del cluster
+      port: 8080
+      # Puerto del container
+      targetPort: 8080
+      # Puerto en el nodo — Kind lo mapea al host
+      # Accesible en http://localhost:30080
+      nodePort: 30080
+      protocol: TCP

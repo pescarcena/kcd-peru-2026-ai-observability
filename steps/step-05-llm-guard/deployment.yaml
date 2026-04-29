@@ -1,0 +1,124 @@
+# ============================================================
+# LLM Guard Deployment — Firewall de seguridad para prompts
+# ============================================================
+# LLM Guard evalua cada prompt entrante con multiples scanners
+# antes de permitir que llegue al modelo LLM. Detecta:
+# - Prompt injection (inyeccion de instrucciones maliciosas)
+# - Jailbreak (intentos de evadir restricciones del modelo)
+# - Toxicidad (contenido ofensivo o danino)
+# - Datos sensibles (PII, secretos, credenciales)
+#
+# Usamos la imagen oficial de Laiyer que es compatible con
+# ARM64 (Apple Silicon M4 Max) y expone una API REST en :8000.
+# ============================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-guard
+  namespace: security
+  labels:
+    app: llm-guard
+    component: security-gateway
+    project: kcd-peru-2026
+spec:
+  # Un solo replica — es una demo, no produccion
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-guard
+  template:
+    metadata:
+      labels:
+        app: llm-guard
+        component: security-gateway
+    spec:
+      containers:
+        - name: llm-guard
+          # Imagen oficial de LLM Guard API — soporta ARM64 (linux/arm64)
+          # Pinear versión 0.3.15 para reproducibilidad
+          image: laiyer/llm-guard-api:0.3.15
+          imagePullPolicy: IfNotPresent
+          ports:
+            # Puerto por defecto de la API de LLM Guard
+            - containerPort: 8000
+              name: http
+              protocol: TCP
+          # ── Recursos ──────────────────────────────────────
+          # LLM Guard carga modelos de ML para cada scanner
+          # (transformers pequenos), por eso necesita mas RAM
+          # que un microservicio tipico.
+          # requests: lo minimo para arrancar
+          # limits: techo para no afectar al modelo LLM
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "500m"
+            limits:
+              memory: "4Gi"
+              cpu: "2"
+          # ── Health checks ─────────────────────────────────
+          # LLM Guard expone: GET /healthz (alive), GET /readyz (ready)
+          # startupProbe da tiempo para cargar modelos de scanners
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # ── Variables de entorno ──────────────────────────
+          # Configuracion de los scanners que LLM Guard activa
+          # al iniciar. Cada scanner evalua una dimension de
+          # riesgo diferente del prompt.
+          env:
+            # Nivel de log — debug para la demo, info para prod
+            - name: LOG_LEVEL
+              value: "DEBUG"
+            # Puerto donde escucha la API
+            - name: APP_PORT
+              value: "8000"
+            # Habilitar scanners de entrada (prompt del usuario)
+            # Estos se ejecutan ANTES de enviar el prompt al LLM
+            - name: SCAN_PROMPT_ENABLED
+              value: "true"
+            # Habilitar scanners de salida (respuesta del LLM)
+            # Estos se ejecutan DESPUES de recibir la respuesta
+            - name: SCAN_OUTPUT_ENABLED
+              value: "true"
+            # Umbral de riesgo (0.0 a 1.0)
+            # Prompts con score > 0.5 se consideran peligrosos
+            - name: SCAN_FAIL_FAST
+              value: "false"
+            # Directorio de cache para modelos descargados
+            - name: HF_HOME
+              value: "/app/cache"
+          # ── Volumen para cache de modelos ──────────────────
+          # Los scanners descargan modelos de HuggingFace la
+          # primera vez. Cacheamos para acelerar reinicios.
+          volumeMounts:
+            - name: model-cache
+              mountPath: /app/cache
+            - name: scanners-config
+              mountPath: /home/user/app/config/scanners.yml
+              subPath: scanners.yml
+      volumes:
+        - name: model-cache
+          emptyDir:
+            sizeLimit: "3Gi"
+        - name: scanners-config
+          configMap:
+            name: llm-guard-scanners

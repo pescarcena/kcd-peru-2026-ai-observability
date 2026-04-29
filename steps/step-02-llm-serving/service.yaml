@@ -1,0 +1,30 @@
+# ============================================================
+# Ollama Service — Expone el servidor de inferencia
+# ============================================================
+# ClusterIP service para que otros pods en el cluster
+# puedan acceder a Ollama usando el DNS interno:
+#   http://ollama.llm-serving.svc.cluster.local:11434
+#
+# El proxy (step-07) usa este service para enviar requests
+# de inferencia al modelo.
+# ============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: llm-serving
+  labels:
+    app: ollama
+    component: inference
+    project: kcd-peru-2026
+spec:
+  # ClusterIP: solo accesible dentro del cluster
+  type: ClusterIP
+  selector:
+    app: ollama
+  ports:
+    - name: http
+      port: 11434
+      targetPort: 11434
+      protocol: TCP

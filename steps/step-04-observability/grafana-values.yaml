@@ -1,0 +1,82 @@
+# ============================================================
+# Grafana Helm Values — Visualizacion de metricas LLM
+# ============================================================
+# Valores standalone para Grafana, usados cuando se necesita
+# configuracion adicional fuera del kube-prometheus-stack.
+#
+# En este proyecto, Grafana se instala como parte del stack
+# de Prometheus (ver prometheus-values.yaml). Este archivo
+# sirve como referencia y para instalacion independiente.
+# ============================================================
+
+# Credenciales de admin
+# En produccion: usar secrets de Kubernetes, no valores en claro
+adminUser: admin
+adminPassword: kcd2026
+
+# Servicio como NodePort para acceso directo
+# Kind mapea containerPort 30031 → hostPort 3001
+service:
+  type: NodePort
+  nodePort: 30031
+
+# Recursos minimos para demo en Kind
+resources:
+  requests:
+    memory: "128Mi"
+    cpu: "100m"
+  limits:
+    memory: "256Mi"
+    cpu: "250m"
+
+# Datasource: Prometheus del mismo namespace
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      # Datasource principal — Prometheus del kube-prometheus-stack
+      - name: Prometheus
+        type: prometheus
+        # URL interna del servicio Prometheus en Kubernetes
+        url: http://prometheus-kube-prometheus-prometheus.observability.svc.cluster.local:9090
+        access: proxy
+        isDefault: true
+        editable: true
+        jsonData:
+          # Intervalo de scraping consistente con Prometheus
+          timeInterval: "15s"
+
+# Provisionar dashboards desde ConfigMaps de Kubernetes
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      # Provider que lee dashboards del ConfigMap montado
+      - name: "kcd-dashboards"
+        orgId: 1
+        folder: "KCD Peru 2026"
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/kcd-dashboards
+
+# Mapeo del ConfigMap al directorio de dashboards
+# El ConfigMap "grafana-llm-dashboard" se crea en step-run.sh
+# a partir del archivo dashboards/llm-dashboard.json
+dashboardsConfigMaps:
+  kcd-dashboards: "grafana-llm-dashboard"
+
+# Configuracion adicional de Grafana
+grafana.ini:
+  server:
+    # URL raiz para links correctos
+    root_url: "http://localhost:3001"
+  # Acceso anonimo habilitado para la demo
+  # En produccion: desactivar y usar autenticacion
+  auth.anonymous:
+    enabled: true
+    org_role: Viewer
+  # Desactivar verificacion de actualizaciones (offline)
+  analytics:
+    check_for_updates: false

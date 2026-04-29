@@ -1,0 +1,139 @@
+# ============================================================
+# Presidio Deployment — Detección y anonimización de PII
+# ============================================================
+# Microsoft Presidio consta de dos microservicios:
+#
+# 1. Analyzer  (puerto 5001): Recibe texto y devuelve las
+#    entidades PII encontradas (nombres, emails, tarjetas, etc.)
+#    usando NLP (spaCy) y reglas de detección configurables.
+#
+# 2. Anonymizer (puerto 5002): Recibe texto + resultados del
+#    Analyzer y reemplaza cada entidad PII con un token genérico
+#    (ej: "Juan" → "<PERSON>", "juan@mail.com" → "<EMAIL_ADDRESS>").
+#
+# Ambos corren en el mismo pod para minimizar latencia de red
+# entre análisis y anonimización. En producción podrían ser
+# deployments separados para escalar independientemente.
+#
+# El proxy (step-07) enviará cada prompt primero a Presidio
+# antes de pasarlo al modelo, asegurando que ningún dato
+# personal llegue al LLM ni quede en trazas/logs.
+# ============================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: presidio
+  namespace: security
+  labels:
+    app: presidio
+    component: pii-protection
+    project: kcd-peru-2026
+spec:
+  # Un solo replica — suficiente para la demo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: presidio
+  template:
+    metadata:
+      labels:
+        app: presidio
+        component: pii-protection
+    spec:
+      containers:
+        # --------------------------------------------------------
+        # Contenedor 1: Presidio Analyzer
+        # --------------------------------------------------------
+        # Analiza texto y detecta entidades PII usando NLP.
+        # Incluye modelos de spaCy para inglés por defecto.
+        # Soporta reconocedores personalizados si se necesitan.
+        - name: presidio-analyzer
+          # Presidio v2.2.x — imágenes oficiales de Microsoft
+          # NOTA: no hay imagen ARM64 nativa. En Apple Silicon,
+          # OrbStack/Docker usa emulación Rosetta 2 automáticamente.
+          image: mcr.microsoft.com/presidio-analyzer:2.2.362
+          imagePullPolicy: IfNotPresent
+          ports:
+            # Puerto HTTP del servicio de análisis
+            - containerPort: 5001
+              name: analyzer
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "5001"
+            - name: WORKERS
+              value: "1"
+          # Recursos ajustados para la demo
+          # El Analyzer necesita más memoria por los modelos de NLP
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1"
+          # Health checks — Presidio expone /health en ambos servicios
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            # spaCy tarda en cargar modelos NLP, especialmente
+            # bajo emulacion Rosetta en Apple Silicon
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+
+        # --------------------------------------------------------
+        # Contenedor 2: Presidio Anonymizer
+        # --------------------------------------------------------
+        # Recibe texto + entidades detectadas por el Analyzer
+        # y aplica la estrategia de anonimización (reemplazo,
+        # hash, cifrado, etc). Por defecto usa "replace" que
+        # sustituye el valor por el tipo de entidad: <PERSON>.
+        - name: presidio-anonymizer
+          image: mcr.microsoft.com/presidio-anonymizer:2.2.362
+          imagePullPolicy: IfNotPresent
+          ports:
+            # Puerto HTTP del servicio de anonimización
+            - containerPort: 5002
+              name: anonymizer
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "5002"
+            - name: WORKERS
+              value: "1"
+          # El Anonymizer es más ligero que el Analyzer
+          # (no carga modelos de NLP)
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1"
+          # Health checks para el Anonymizer
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5002
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5002
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5

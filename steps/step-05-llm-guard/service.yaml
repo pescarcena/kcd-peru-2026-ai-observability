@@ -1,0 +1,40 @@
+# ============================================================
+# LLM Guard Service — Expone la API de escaneo de prompts
+# ============================================================
+# ClusterIP service para que otros pods en el cluster
+# puedan acceder a LLM Guard usando el DNS interno:
+#   http://llm-guard.security.svc.cluster.local:8000
+#
+# El proxy (step-07) envia cada prompt a este service
+# antes de reenviarlo a Ollama. Si LLM Guard rechaza el
+# prompt, el proxy retorna un error sin contactar al LLM.
+#
+# Endpoints principales (LLM Guard API v0.3.x):
+#   POST /analyze/prompt — Escanea y sanitiza un prompt de entrada
+#   POST /scan/prompt    — Solo escanea sin sanitizar (más rápido)
+#   POST /analyze/output — Escanea y sanitiza respuesta del LLM
+#   GET  /healthz        — Alive check
+#   GET  /readyz         — Ready check
+#   GET  /metrics        — Prometheus metrics
+# ============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-guard
+  namespace: security
+  labels:
+    app: llm-guard
+    component: security-gateway
+    project: kcd-peru-2026
+spec:
+  # ClusterIP: solo accesible dentro del cluster
+  # El proxy en llm-serving se conecta via DNS interno
+  type: ClusterIP
+  selector:
+    app: llm-guard
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP

@@ -1,0 +1,58 @@
+# ============================================================
+# Presidio Services — Exponen Analyzer y Anonymizer
+# ============================================================
+# Dos ClusterIP services para que otros pods puedan acceder
+# a Presidio usando el DNS interno de Kubernetes:
+#
+#   Analyzer:   http://presidio-analyzer.security.svc.cluster.local:5001
+#   Anonymizer: http://presidio-anonymizer.security.svc.cluster.local:5002
+#
+# El proxy (step-07) usa estos services para:
+# 1. Enviar el prompt al Analyzer para detectar PII
+# 2. Enviar texto + resultados al Anonymizer para sanitizar
+# 3. Pasar el texto limpio al resto del pipeline
+# ============================================================
+
+---
+# Service para el Analyzer — Detección de PII
+apiVersion: v1
+kind: Service
+metadata:
+  name: presidio-analyzer
+  namespace: security
+  labels:
+    app: presidio
+    component: pii-analyzer
+    project: kcd-peru-2026
+spec:
+  # ClusterIP: solo accesible dentro del cluster
+  type: ClusterIP
+  selector:
+    app: presidio
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001
+      protocol: TCP
+
+---
+# Service para el Anonymizer — Anonimización de PII
+apiVersion: v1
+kind: Service
+metadata:
+  name: presidio-anonymizer
+  namespace: security
+  labels:
+    app: presidio
+    component: pii-anonymizer
+    project: kcd-peru-2026
+spec:
+  # ClusterIP: solo accesible dentro del cluster
+  type: ClusterIP
+  selector:
+    app: presidio
+  ports:
+    - name: http
+      port: 5002
+      targetPort: 5002
+      protocol: TCP

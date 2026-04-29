@@ -1,0 +1,139 @@
+# ============================================================
+# kube-prometheus-stack Helm Values — Metricas y Monitoreo
+# ============================================================
+# Este chart instala Prometheus + Grafana + alertmanager +
+# exporters como un stack completo de observabilidad.
+#
+# Configuracion optimizada para:
+# - Demo en vivo KCD Peru 2026
+# - ARM64 (Apple Silicon M4 Max)
+# - Recursos minimos (corre en Kind, no en produccion)
+# - NodePorts para acceso directo desde el host
+# ============================================================
+
+# ── Grafana ──────────────────────────────────────────────────
+# Grafana se instala como subchart del kube-prometheus-stack.
+# Configuramos acceso, datasource y dashboards aqui mismo.
+grafana:
+  enabled: true
+
+  # Credenciales de admin para la demo
+  adminUser: admin
+  adminPassword: kcd2026
+
+  # Servicio expuesto como NodePort para acceso desde el host
+  # Kind mapea containerPort 30031 → hostPort 3001
+  service:
+    type: NodePort
+    nodePort: 30031
+
+  # Recursos minimos — suficiente para la demo
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "250m"
+
+  # Datasource de Prometheus — se configura automaticamente
+  # Grafana se conecta al Prometheus del mismo stack
+  additionalDataSources: []
+
+  # Provisionar dashboards desde ConfigMaps
+  # El script step-run.sh crea un ConfigMap con nuestro dashboard
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: "kcd-dashboards"
+          orgId: 1
+          folder: "KCD Peru 2026"
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/kcd-dashboards
+
+  # Referencia al ConfigMap que contiene el dashboard JSON
+  dashboardsConfigMaps:
+    kcd-dashboards: "grafana-llm-dashboard"
+
+  # Configuracion de Grafana para demo
+  grafana.ini:
+    server:
+      root_url: "http://localhost:3001"
+    # Desactivar login obligatorio para la demo
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+
+# ── Prometheus ───────────────────────────────────────────────
+# Servidor central de metricas — scrapea endpoints /metrics
+prometheus:
+  prometheusSpec:
+    # Retention corta — es una demo, no necesitamos historico
+    retention: 2h
+
+    # Recursos minimos
+    resources:
+      requests:
+        memory: "256Mi"
+        cpu: "200m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
+
+    # Scrapear metricas de todos los namespaces
+    # Esto permite que Prometheus recoja metricas del proxy
+    # aunque este en otro namespace (llm-serving)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+
+    # Intervalo de scraping — 15 segundos es suficiente para demo
+    scrapeInterval: "15s"
+    evaluationInterval: "15s"
+
+  # Servicio de Prometheus como NodePort
+  # Kind mapea containerPort 30090 → hostPort 9090
+  service:
+    type: NodePort
+    nodePort: 30090
+
+# ── Alertmanager ─────────────────────────────────────────────
+# Desactivado para la demo — no necesitamos alertas
+alertmanager:
+  enabled: false
+
+# ── Node Exporter ────────────────────────────────────────────
+# Metricas del nodo (CPU, memoria, disco)
+nodeExporter:
+  enabled: true
+  resources:
+    requests:
+      memory: "32Mi"
+      cpu: "50m"
+    limits:
+      memory: "64Mi"
+      cpu: "100m"
+
+# ── kube-state-metrics ───────────────────────────────────────
+# Metricas del estado de objetos Kubernetes
+kubeStateMetrics:
+  enabled: true
+
+# ── Prometheus Operator ──────────────────────────────────────
+# Operador que gestiona las instancias de Prometheus
+prometheusOperator:
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"
+
+# ── ServiceMonitor para el proxy LLM ────────────────────────
+# Esto le dice a Prometheus que scrapee el endpoint /metrics
+# del proxy que corre en el namespace llm-serving
+additionalPrometheusRulesMap: {}

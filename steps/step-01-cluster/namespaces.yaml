@@ -1,0 +1,47 @@
+# ============================================================
+# Namespaces — Separación lógica por capas
+# ============================================================
+# Usamos namespaces para organizar los componentes por función:
+# - llm-serving:  Modelo LLM + proxy de inferencia
+# - observability: LangFuse + OpenLIT + Prometheus + Grafana
+# - security:     LLM Guard + Presidio (protección de datos)
+#
+# Esta separación permite:
+# 1. Aplicar RBAC/NetworkPolicies por capa
+# 2. Monitorear recursos por namespace
+# 3. Limpiar capas independientemente
+# ============================================================
+
+---
+# Namespace para el modelo LLM y el proxy de inferencia
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: llm-serving
+  labels:
+    # Labels descriptivos para identificar en dashboards
+    layer: serving
+    project: kcd-peru-2026
+    description: llm-proxy-inferencia
+
+---
+# Namespace para toda la capa de observabilidad
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+  labels:
+    layer: monitoring
+    project: kcd-peru-2026
+    description: langfuse-openlit-prometheus-grafana
+
+---
+# Namespace para los componentes de seguridad
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: security
+  labels:
+    layer: security
+    project: kcd-peru-2026
+    description: llm-guard-presidio
