@@ -88,3 +88,11 @@ demo-output/
 .antigravity/
 .codex/
 .cursor/
+.agents/
+.agent/
+.agentskills/
+.skills/
+.gemini/
+.windsurf/
+.aider*
+skills-lock.json
